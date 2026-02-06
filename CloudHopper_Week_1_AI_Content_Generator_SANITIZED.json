@@ -1,0 +1,918 @@
+{
+  "name": "CloudHopper Week 1: AI Content Generator",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b0ac7ad2-7458-4f09-abbe-f7ddf81c49b2",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        224,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEETS_ID",
+          "mode": "list",
+          "cachedResultName": "Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Queue",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_ID/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "4fdcd2bf-d1f8-44f0-ad28-9664be5758fd",
+      "name": "Read Queue Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        672,
+        128
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "filter-queued",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "queued",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "08e4b8f9-3a37-4837-ad4d-01dda8dc1332",
+      "name": "Filter Queued Items",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "63b999f9-49ad-459e-8044-fd42074268dc",
+      "name": "Split Into Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1120,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.claudeRequest }}",
+        "options": {}
+      },
+      "id": "89acbbdf-3b1a-4d5e-9b2e-150cc0815e9d",
+      "name": "Claude API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1792,
+        224
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_ANTHROPIC_HEADER_AUTH_ID",
+          "name": "Header Auth account"
+        },
+        "anthropicApi": {
+          "id": "YOUR_ANTHROPIC_API_CREDENTIAL_ID",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Claude's response and extract the JSON content\nconst claudeResponse = $input.item.json;\nconst textContent = claudeResponse.content[0].text;\n\n// Strip markdown code blocks if present\nlet cleanedText = textContent\n  .replace(/```json\\n?/g, '')  // Remove ```json\n  .replace(/```\\n?/g, '')       // Remove ```\n  .trim();                       // Remove extra whitespace\n\n// Parse the JSON from Claude's response\nconst parsedContent = JSON.parse(cleanedText);\n\n// Get the original brain dump data\nconst originalData = $('Split Into Batches').item.json;\n\n// Return structured data\nreturn {\n  json: {\n    id: originalData.id,\n    idea: originalData.idea,\n    scriptDetails: originalData['script_details'],\n    titles: parsedContent.titles,\n    thumbnails: parsedContent.thumbnails,\n    script: parsedContent.script,\n    status: \"optimized\"\n  }\n};"
+      },
+      "id": "68323306-5c19-4d1d-9067-483feb0e8056",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "folderId": "=YOUR_GOOGLE_DOCS_FOLDER_ID",
+        "title": "={{ \"CloudHopper Script - Week \" + $json.id }}"
+      },
+      "id": "59dd952a-14e5-44c7-a9d0-03003e227591",
+      "name": "Create Google Doc",
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        2240,
+        128
+      ],
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "YOUR_GOOGLE_DOCS_CREDENTIAL_ID",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "title1",
+              "name": "title1",
+              "value": "={{ $('Format Doc Content').item.json.titles[0] }}",
+              "type": "string"
+            },
+            {
+              "id": "ad42b852-6789-42ef-b8e6-eb75a082febb",
+              "name": "title2",
+              "value": "={{ $('Format Doc Content').item.json.titles[1] }}",
+              "type": "string"
+            },
+            {
+              "id": "title3",
+              "name": "title3",
+              "value": "={{ $('Format Doc Content').item.json.titles[2] }}",
+              "type": "string"
+            },
+            {
+              "id": "thumbnail1",
+              "name": "thumbnail1",
+              "value": "={{ $('Format Doc Content').item.json.thumbnails[0] }}",
+              "type": "string"
+            },
+            {
+              "id": "thumbnail2",
+              "name": "thumbnail2",
+              "value": "={{ $('Format Doc Content').item.json.thumbnails[1] }}",
+              "type": "string"
+            },
+            {
+              "id": "thumbnail3",
+              "name": "thumbnail3",
+              "value": "={{ $('Format Doc Content').item.json.thumbnails[2] }}",
+              "type": "string"
+            },
+            {
+              "id": "google_doc_link",
+              "name": "google_doc_link",
+              "value": "={{ $json.documentId ? 'https://docs.google.com/document/d/' + $json.documentId : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "script_preview",
+              "name": "script_preview",
+              "value": "={{ $('Format Doc Content').item.json.script.preview }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d819405e-8eb0-442b-a642-19d5ef353461",
+      "name": "Format for Optimized Sheet",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2912,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEETS_ID",
+          "mode": "list",
+          "cachedResultName": "Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 895714423,
+          "mode": "list",
+          "cachedResultName": "Optimized",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_ID/edit#gid=895714423"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "title1",
+              "displayName": "title1",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title2",
+              "displayName": "title2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title3",
+              "displayName": "title3",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "thumbnail1",
+              "displayName": "thumbnail1",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "thumbnail2",
+              "displayName": "thumbnail2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "thumbnail3",
+              "displayName": "thumbnail3",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "google_doc_link",
+              "displayName": "google_doc_link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "script_preview",
+              "displayName": "script_preview",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "0686971c-84e3-4f3d-adbd-fa9e4795dc72",
+      "name": "Append to Optimized Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        3136,
+        32
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEETS_ID",
+          "mode": "list",
+          "cachedResultName": "Content",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_ID/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Queue",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEETS_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "brain dump",
+              "displayName": "brain dump",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "c5b88b38-2934-4b95-b870-d461c9684886",
+      "name": "Update Queue Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        3136,
+        224
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "your-email@example.com",
+        "toEmail": "your-email@example.com",
+        "subject": "CloudHopper Content Generator - Processing Complete 🦗",
+        "html": "=<h2>CloudHopper Content Processing Complete!</h2>\n\n<p><strong>Status Update:</strong></p>\n<ul>\n<li>Total items processed: {{ $('Split Into Batches').all().length }}</li>\n<li>Successfully optimized: {{ $('Split Into Batches').all().length }}</li>\n</ul>\n\n<p><strong>Latest Generated Content:</strong></p>\n<ul>\n{{ $('Append to Optimized Tab').all().map(item => {\n  return `<li><a href=\"${item.json.google_doc_link}\">${item.json.title1}</a></li>`;\n}).join('\\n') }}\n</ul>\n\n<p>Check your <strong>Optimized</strong> tab in Google Sheets for full details!</p>\n\n<p>— CloudHopper Bot 🦗</p>",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1344,
+        -64
+      ],
+      "id": "d596ca2d-17ad-4661-af2a-5692044ba40b",
+      "name": "Send email",
+      "webhookId": "YOUR_WEBHOOK_ID",
+      "credentials": {
+        "smtp": {
+          "id": "YOUR_SMTP_CREDENTIAL_ID",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentURL": "={{ $json.docID }}",
+        "actionsUi": {
+          "actionFields": [
+            {
+              "action": "insert",
+              "locationChoice": "location",
+              "text": "={{ $json.formattedContent }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.googleDocs",
+      "typeVersion": 2,
+      "position": [
+        2688,
+        128
+      ],
+      "id": "f7c48cdb-1abd-4848-a8e5-097b488acefb",
+      "name": "Update a document",
+      "credentials": {
+        "googleDocsOAuth2Api": {
+          "id": "YOUR_GOOGLE_DOCS_CREDENTIAL_ID",
+          "name": "Google Docs account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "script_preview",
+              "name": "idea",
+              "value": "={{ $('Format Doc Content').item.json.idea }}",
+              "type": "string"
+            },
+            {
+              "id": "f7cb3bbb-d64a-4453-982f-196941347fd6",
+              "name": "id",
+              "value": "={{ $('Format Doc Content').item.json.id }}",
+              "type": "number"
+            },
+            {
+              "id": "cfa06d8e-664a-433f-97c3-7d7628a05e50",
+              "name": "status",
+              "value": "={{ $('Format Doc Content').item.json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "6e92fd16-bc62-418b-96b7-88679885240b",
+              "name": "script_details",
+              "value": "={{ $('Format Doc Content').item.json.scriptDetails }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cf6240b7-5e38-4fb3-b74e-f0fcff42fa33",
+      "name": "Format for Queued Sheet",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2912,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "chooseBranch"
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3360,
+        208
+      ],
+      "id": "5d780e98-3563-429e-95ea-526c02a2902a",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const docData = $input.item.json;\nconst llm_choice = $('Configuration Engine').first().json.use_ollama\nconst data = llm_choice ? $('Parse Ollama Response').first().json : $('Parse Claude Response').first().json;\n\n// Build formatted document content\nconst docContent = `💡 PROJECT IDEA\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n${data.idea}\n\n\n📋 DEVELOPMENT JOURNEY NOTES\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n${data.scriptDetails}\n\n\n📹 VIDEO TITLE OPTIONS\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n1️⃣ ${data.titles[0]}\n\n2️⃣ ${data.titles[1]}\n\n3️⃣ ${data.titles[2]}\n\n\n🎨 THUMBNAIL PROMPTS (for Kling AI)\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nOption 1:\n${data.thumbnails[0]}\n\nOption 2:\n${data.thumbnails[1]}\n\nOption 3:\n${data.thumbnails[2]}\n\n\n📝 FULL SCRIPT\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n${data.script.full_text}\n\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nGenerated by CloudHopper Content Generator 🦗\n`;\n\nreturn {\n  json: {\n    ...data,\n    formattedContent: docContent,\n    docID: docData.id\n  }\n};\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2464,
+        128
+      ],
+      "id": "869f286e-af6c-4f1a-82e8-25ba02a4062a",
+      "name": "Format Doc Content"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://ollama:11434/api/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"model\": \"llama3.2\",\n  \"prompt\": $json.prompt,\n  \"stream\": false,\n  \"format\": \"json\",\n  \"options\": {\n    \"temperature\": 0.9,\n    \"num_predict\": 1000\n  }\n} }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "95352dd7-2e8b-4a61-a1ee-2905df2b1d79",
+      "name": "Ollama API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1792,
+        32
+      ],
+      "notes": "Sends job + resume to Ollama, gets optimization suggestions"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Ollama's response format\nconst ollamaResponse = $input.item.json;\n\n// Ollama wraps JSON in a \"response\" field\nlet responseText = ollamaResponse.response;\n\n// Sometimes Ollama adds markdown code blocks, strip them\nresponseText = responseText.replace(/```json\\n?/g, '').replace(/```\\n?/g, '');\n\n// Parse the JSON from Ollama's response\nconst parsedContent = JSON.parse(responseText);\n\n// Get the original data\nconst originalData = $('Split Into Batches').item.json;\n\n// Return structured data\nreturn {\n  json: {\n    id: originalData.id,\n    idea: originalData.idea,  // CHANGED\n    scriptDetails: originalData['script_details'],  // NEW\n    titles: parsedContent.titles,\n    thumbnails: parsedContent.thumbnails,\n    script: parsedContent.script,\n    status: \"optimized\"\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        32
+      ],
+      "id": "835a29b4-4dd2-4ab5-9a85-02026c44473d",
+      "name": "Parse Ollama Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================================================\n// Prepare Ollama Prompt - STRICT SEPARATION: Work vs Personal Projects\n// ============================================================================\n\nconst data = $input.first().json;\n\n// Build comprehensive prompt with clear boundaries\nconst prompt = `You are a YouTube scriptwriter for CloudHopper, a channel about building AI apps with radical transparency.\\n\\nBrand Voice:\\n- Enthusiastic but not hype-y\\n- Brutally honest (show what breaks, what costs money, what frustrated you)\\n- Educational (teach while entertaining)\\n- No BS - never make up technical details or problems that didn't happen\\n\\nBrand Identity:\\n- Mascot: Hopper the grasshopper (bright green, expressive, active)\\n- Colors: Bright green + sky blue\\n- Vibe: Enthusiastic explorer documenting the real journey\\n\\nContent Structure (MUST FOLLOW):\\n1. Hook (15s): Show the working result, tease the biggest challenge\\n2. Problem (15s): Why you built this, what problem it solves\\n3. Stack Overview (30s): Tech used + real costs (be specific)\\n4. Build Walkthrough (75s): The actual journey - use ONLY the real details provided\\n   - What worked easily\\n   - What broke (be specific)\\n   - AI interactions (what prompts worked/failed)\\n   - Funny moments\\n   - Frustrating moments\\n   - How you solved problems\\n5. Demo + Reality Check (30s): Show it working + Good/Bad/Ugly assessment\\n6. CTA (15s): GitHub link, newsletter, tease next week\\n\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nPROJECT DETAILS (USE THESE EXACTLY):\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n\\nIDEA:\\n${ data['idea'] }\\n\\nREAL DEVELOPMENT JOURNEY:\\n${ data['script_details'] }\\n\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\nCRITICAL INSTRUCTIONS:\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n- Use ONLY the problems, moments, and details mentioned above\\n- DO NOT invent technical issues that weren't mentioned\\n- DO NOT make up debugging stories\\n- If script_details mentions specific costs, use those exact numbers\\n- Keep the authentic voice - if something was frustrating, say it was frustrating\\n- If something was surprisingly easy, celebrate that\\n\\nGENERATE:\\n1. Three catchy video titles (45-60 chars, include the key hook)\\n2. Three thumbnail concepts as Kling AI prompts:\\n   - MUST feature Hopper the grasshopper (bright green, expressive)\\n   - Show the emotion of the journey (excited, frustrated, triumphant)\\n   - Include tech elements from the project\\n   - Use bright green + sky blue color scheme\\n   - 3D rendered style\\n   Example: \\\"A bright green grasshopper named Hopper looking frustrated at a laptop covered in error messages, steam coming from the laptop, sky blue background with floating code snippets, 3D Pixar style\\\"\\n3. Complete YouTube script following the structure above\\n   - Use natural, conversational language\\n   - Include timestamps for each section\\n   - Write it like you're talking to a friend\\n\\nRETURN ONLY VALID JSON:\\n{\\n  \\\"titles\\\": [\\\"Title 1\\\", \\\"Title 2\\\", \\\"Title 3\\\"],\\n  \\\"thumbnails\\\": [\\\"Detailed Kling AI prompt 1\\\", \\\"Prompt 2\\\", \\\"Prompt 3\\\"],\\n  \\\"script\\\": {\\n    \\\"full_text\\\": \\\"Complete script with timestamps...\\\",\\n    \\\"preview\\\": \\\"First 200 characters...\\\"\\n  }\\n}\\n\\nNo markdown, no explanation, just the JSON.`;\n\nreturn {\n  json: {\n    prompt: prompt\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        32
+      ],
+      "id": "e6fd4d0b-ad99-4bbf-a236-70390e409d27",
+      "name": "Prepare Ollama Prompt"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={\n  use_ollama: false\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        448,
+        128
+      ],
+      "id": "9b3e01c5-f9f0-4bfe-a010-bf198742b06d",
+      "name": "Configuration Engine"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.item.json;\n\nconst requestBody = {\n  model: \"claude-sonnet-4-20250514\",\n  max_tokens: 4096,\n  messages: [\n    {\n      role: \"user\",\n      content: `You are a YouTube scriptwriter for CloudHopper, a channel about building AI apps with radical transparency.\n\nBrand Voice:\n- Enthusiastic but not hype-y\n- Brutally honest (show what breaks, what costs money, what frustrated you)\n- Educational (teach while entertaining)\n- No BS - never make up technical details or problems that didn't happen\n\nBrand Identity:\n- Mascot: Hopper the grasshopper (bright green, expressive, active)\n- Colors: Bright green + sky blue\n- Vibe: Enthusiastic explorer documenting the real journey\n\nContent Structure (MUST FOLLOW):\n1. Hook (15s): Show the working result, tease the biggest challenge\n2. Problem (15s): Why you built this, what problem it solves\n3. Stack Overview (30s): Tech used + real costs (be specific)\n4. Build Walkthrough (75s): The actual journey - use ONLY the real details provided\n5. Demo + Reality Check (30s): Show it working + Good/Bad/Ugly assessment\n6. CTA (15s): GitHub link, newsletter, tease next week\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nPROJECT DETAILS (USE THESE EXACTLY):\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nIDEA:\n${input.idea}\n\nREAL DEVELOPMENT JOURNEY:\n${input.script_details}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nCRITICAL INSTRUCTIONS:\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n- Use ONLY the problems, moments, and details mentioned above\n- DO NOT invent technical issues that weren't mentioned\n- DO NOT make up debugging stories\n- If script_details mentions specific costs, use those exact numbers\n- Keep the authentic voice - if something was frustrating, say it was frustrating\n\nGENERATE:\n1. Three catchy video titles (45-60 chars, include the key hook)\n2. Three thumbnail concepts as Kling AI prompts featuring Hopper the grasshopper\n3. Complete YouTube script following the structure above with timestamps\n\nRETURN ONLY VALID JSON:\n{\n  \"titles\": [\"Title 1\", \"Title 2\", \"Title 3\"],\n  \"thumbnails\": [\"Detailed Kling AI prompt 1\", \"Prompt 2\", \"Prompt 3\"],\n  \"script\": {\n    \"full_text\": \"Complete script with timestamps...\",\n    \"preview\": \"First 200 characters...\"\n  }\n}\n\nNo markdown, no explanation, just the JSON.`\n    }\n  ]\n};\n\nreturn {\n  json: {\n    claudeRequest: requestBody\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        224
+      ],
+      "id": "a6fc416d-cdd6-4c2e-bbe3-38ea8cbbbfa7",
+      "name": "Prepare Claude Prompt"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "8815658e-885a-41e1-bb93-2800b92c5eff",
+              "leftValue": "={{ $('Configuration Engine').item.json.use_ollama }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1344,
+        144
+      ],
+      "id": "3c70394a-ffca-4718-a0d8-113b4e3635ee",
+      "name": "Use Ollama?"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Configuration Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Queue Tab": {
+      "main": [
+        [
+          {
+            "node": "Filter Queued Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Queued Items": {
+      "main": [
+        [
+          {
+            "node": "Split Into Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Into Batches": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Ollama?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "Create Google Doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Google Doc": {
+      "main": [
+        [
+          {
+            "node": "Format Doc Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format for Optimized Sheet": {
+      "main": [
+        [
+          {
+            "node": "Append to Optimized Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Optimized Tab": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Queue Status": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Update a document": {
+      "main": [
+        [
+          {
+            "node": "Format for Optimized Sheet",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Format for Queued Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format for Queued Sheet": {
+      "main": [
+        [
+          {
+            "node": "Update Queue Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Split Into Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Doc Content": {
+      "main": [
+        [
+          {
+            "node": "Update a document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama API": {
+      "main": [
+        [
+          {
+            "node": "Parse Ollama Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Ollama Prompt": {
+      "main": [
+        [
+          {
+            "node": "Ollama API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Ollama Response": {
+      "main": [
+        [
+          {
+            "node": "Create Google Doc",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration Engine": {
+      "main": [
+        [
+          {
+            "node": "Read Queue Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude Prompt": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Ollama?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Ollama Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Claude Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "4796eb87-fac6-4fe1-abba-9505df44bcc4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "id": "bYAzVzZjrzUpulPrz6JEw",
+  "tags": []
+}
